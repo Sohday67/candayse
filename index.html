@@ -987,7 +987,7 @@
       flex-wrap: wrap;
     }
 
-    .tag-select-btn {
+    .checkin-option {
       height: 30px;
       padding: 0 10px;
       border-radius: var(--radius-pill);
@@ -1000,7 +1000,12 @@
       transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
     }
 
-    .tag-select-btn.is-selected {
+    .checkin-option:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+
+    .checkin-option.is-selected {
       background: var(--color-accent);
       color: var(--color-accent-ink);
       border-color: var(--color-accent);
@@ -1276,11 +1281,10 @@
       <form id="checkinForm">
         <textarea id="checkinInput" class="modal-textarea" placeholder="Write a concise note of what you accomplished..." required></textarea>
         <div class="tag-row" style="margin-top: 12px;" id="tagRow">
-          <button type="button" class="tag-select-btn" data-tag="Deep Work">Deep Work</button>
-          <button type="button" class="tag-select-btn" data-tag="Meetings">Meetings</button>
-          <button type="button" class="tag-select-btn" data-tag="Admin">Admin</button>
-          <button type="button" class="tag-select-btn" data-tag="Break">Break</button>
-          <button type="button" class="tag-select-btn" data-tag="Personal">Personal</button>
+          <button type="button" class="checkin-option" id="btnRepeatCheckin" disabled>Same as last 15 min</button>
+          <button type="button" class="checkin-option" data-tag="Sleep" aria-pressed="false">Sleep</button>
+          <button type="button" class="checkin-option" data-tag="Homework" aria-pressed="false">Homework</button>
+          <button type="button" class="checkin-option" data-tag="Family" aria-pressed="false">Family</button>
         </div>
         <p id="modalError" class="modal-error" style="margin-top: 8px;">Please enter a brief note before saving.</p>
         <div class="modal-footer" style="margin-top: 16px;">
@@ -1332,6 +1336,7 @@
       let weekLayout = 'grid'; // 'grid' | 'stream'
       let weekFull24h = true;
       let selectedTag = '';
+      let previousCheckinText = '';
       let editingEntryId = null;
       let idleTimer = null;
       let audioCtx = null;
@@ -1389,6 +1394,7 @@
       const modalLoggedList = document.getElementById('modalLoggedList');
       const checkinForm = document.getElementById('checkinForm');
       const checkinInput = document.getElementById('checkinInput');
+      const btnRepeatCheckin = document.getElementById('btnRepeatCheckin');
       const modalError = document.getElementById('modalError');
       const btnCancelModal = document.getElementById('btnCancelModal');
       const tagRow = document.getElementById('tagRow');
@@ -1883,6 +1889,16 @@
 
         renderModalLoggedEntries(config, entryToEdit);
 
+        const previousEnd = getCurrentCheckinBoundary(config.startTs);
+        const previousStart = previousEnd - CHECKIN_INTERVAL_MS;
+        const previousEntry = state.entries
+          .filter((entry) => entry.endTs <= previousEnd && entryOverlapsRange(entry, previousStart, previousEnd))
+          .sort((a, b) => b.endTs - a.endTs || b.createdAt - a.createdAt)[0];
+
+        previousCheckinText = previousEntry?.text || '';
+        btnRepeatCheckin.disabled = !previousCheckinText;
+        btnRepeatCheckin.title = previousCheckinText ? 'Copy the previous note' : 'No note saved for the previous 15 minutes';
+
         if (entryToEdit) {
           modalTitle.textContent = 'Edit interval entry';
           checkinInput.value = entryToEdit.text;
@@ -1923,8 +1939,10 @@
 
       function setSelectedTag(tag) {
         selectedTag = tag;
-        tagRow.querySelectorAll('.tag-select-btn').forEach((btn) => {
-          btn.classList.toggle('is-selected', btn.dataset.tag === tag);
+        tagRow.querySelectorAll('button[data-tag]').forEach((btn) => {
+          const selected = btn.dataset.tag === tag;
+          btn.classList.toggle('is-selected', selected);
+          btn.setAttribute('aria-pressed', String(selected));
         });
       }
 
@@ -2000,8 +2018,14 @@
         closeCheckinModal();
       });
 
+      btnRepeatCheckin.addEventListener('click', () => {
+        checkinInput.value = previousCheckinText;
+        modalError.classList.remove('is-visible');
+        checkinInput.focus();
+      });
+
       tagRow.addEventListener('click', (e) => {
-        const btn = e.target.closest('.tag-select-btn');
+        const btn = e.target.closest('button[data-tag]');
         if (!btn) return;
         const tag = btn.dataset.tag;
         setSelectedTag(selectedTag === tag ? '' : tag);
