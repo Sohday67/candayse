@@ -2018,17 +2018,22 @@
         closeCheckinModal();
       });
 
-      btnRepeatCheckin.addEventListener('click', () => {
-        checkinInput.value = previousCheckinText;
+      function fillCheckinNote(text) {
+        checkinInput.value = text;
         modalError.classList.remove('is-visible');
         checkinInput.focus();
+      }
+
+      btnRepeatCheckin.addEventListener('click', () => {
+        fillCheckinNote(previousCheckinText);
       });
 
       tagRow.addEventListener('click', (e) => {
         const btn = e.target.closest('button[data-tag]');
         if (!btn) return;
-        const tag = btn.dataset.tag;
-        setSelectedTag(selectedTag === tag ? '' : tag);
+        const tag = selectedTag === btn.dataset.tag ? '' : btn.dataset.tag;
+        setSelectedTag(tag);
+        if (tag) fillCheckinNote(tag);
       });
 
       // Views & Navigation
