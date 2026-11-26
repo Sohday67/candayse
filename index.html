@@ -1145,8 +1145,8 @@
     <main class="stage-center">
       <div class="timepiece-wrap">
         <div class="clock-display" id="clockDisplay">1:23<span class="clock-period" id="clockPeriod">PM</span></div>
-        <progress class="interval-progress" id="intervalProgress" value="0" max="1800" aria-label="Current 30-minute interval" aria-describedby="countdownSubtext"></progress>
-        <div class="subtext-countdown" id="countdownSubtext">Click Start to begin 30-minute check-ins</div>
+        <progress class="interval-progress" id="intervalProgress" value="0" max="900" aria-label="Current 15-minute interval" aria-describedby="countdownSubtext"></progress>
+        <div class="subtext-countdown" id="countdownSubtext">Click Start to begin 15-minute check-ins</div>
       </div>
     </main>
 
@@ -1166,7 +1166,7 @@
 
         <div class="dock-divider"></div>
 
-        <button type="button" class="btn btn-secondary" id="btnMute" aria-pressed="false" title="Mute or unmute 30-minute chime (M)">
+        <button type="button" class="btn btn-secondary" id="btnMute" aria-pressed="false" title="Mute or unmute 15-minute chime (M)">
           <svg id="muteIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
             <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
@@ -1262,12 +1262,12 @@
     </div>
   </section>
 
-  <!-- 30-Minute / Unpause Check-In Modal -->
+  <!-- Check-In Modal -->
   <div id="checkinModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-card">
       <div class="modal-window-badge">
         <span class="status-dot active"></span>
-        <span id="modalWindowLabel">1:00 PM - 1:30 PM</span>
+        <span id="modalWindowLabel">1:00 PM - 1:15 PM</span>
       </div>
       <h3 class="modal-title" id="modalTitle">What have you worked on during this interval?</h3>
       <div id="modalLoggedSection" class="modal-logged-section" hidden>
@@ -1303,7 +1303,8 @@
 
       const STORAGE_KEY = 'cadence_interval_log_v1';
       const IDLE_DELAY_MS = 2500;
-      const THIRTY_MIN_MS = 30 * 60 * 1000;
+      const CHECKIN_MINUTES = 15;
+      const CHECKIN_INTERVAL_MS = CHECKIN_MINUTES * 60 * 1000;
 
       // Default persisted state
       const defaultState = {
@@ -1457,16 +1458,14 @@
         return `${mins}m`;
       }
 
-      function getCurrentHalfHourFloor(ts) {
+      function getCurrentCheckinBoundary(ts) {
         const d = new Date(ts);
-        d.setSeconds(0, 0);
-        const m = d.getMinutes();
-        d.setMinutes(m < 30 ? 0 : 30);
-        return d.getTime();
+        const minutesIntoInterval = d.getMinutes() % CHECKIN_MINUTES;
+        return ts - (minutesIntoInterval * 60 + d.getSeconds()) * 1000 - d.getMilliseconds();
       }
 
-      function getNextHalfHourBoundary(ts) {
-        return getCurrentHalfHourFloor(ts) + THIRTY_MIN_MS;
+      function getNextCheckinBoundary(ts) {
+        return getCurrentCheckinBoundary(ts) + CHECKIN_INTERVAL_MS;
       }
 
       // Web Audio Synthesized Chime
@@ -1692,7 +1691,7 @@
         }
       }
 
-      // Clock & 30-Minute Boundary Engine
+      // Clock and Check-In Timer
       function tickClock() {
         const now = Date.now();
         const d = new Date(now);
@@ -1716,14 +1715,14 @@
         });
 
         // Update countdown subtext
-        const nextBoundary = getNextHalfHourBoundary(now);
+        const nextBoundary = getNextCheckinBoundary(now);
         const diffMs = Math.max(0, nextBoundary - now);
         const remMin = Math.floor(diffMs / 60000);
         const remSec = Math.floor((diffMs % 60000) / 1000);
         const nextLabel = formatTimeShort(nextBoundary);
 
-        // Follow the same half-hour window as the countdown, including after refresh.
-        intervalProgress.value = Math.max(0, Math.min(THIRTY_MIN_MS, THIRTY_MIN_MS - diffMs)) / 1000;
+        // Keep the progress bar in sync with the countdown.
+        intervalProgress.value = Math.max(0, Math.min(CHECKIN_INTERVAL_MS, CHECKIN_INTERVAL_MS - diffMs)) / 1000;
         intervalProgress.setAttribute('aria-valuetext', `${remMin}m ${String(remSec).padStart(2, '0')}s until ${nextLabel}`);
 
         if (state.session.status === 'active') {
@@ -1735,11 +1734,11 @@
           countdownSubtext.textContent = `${remMin}m ${String(remSec).padStart(2, '0')}s until ${nextLabel} · Press Start to track`;
         }
 
-        // Check if we crossed a 30-minute boundary while active
+        // Check if we crossed a check-in boundary while active.
         if (state.session.status === 'active' && !state.session.pendingCheckin) {
-          const currentFloor = getCurrentHalfHourFloor(now);
+          const currentFloor = getCurrentCheckinBoundary(now);
           if (state.session.lastBoundaryTs && currentFloor > state.session.lastBoundaryTs) {
-            const intervalStart = Math.max(state.session.startedAt || currentFloor - THIRTY_MIN_MS, currentFloor - THIRTY_MIN_MS);
+            const intervalStart = Math.max(state.session.startedAt || currentFloor - CHECKIN_INTERVAL_MS, currentFloor - CHECKIN_INTERVAL_MS);
             const intervalEnd = currentFloor;
             state.session.lastBoundaryTs = currentFloor;
             state.session.pendingCheckin = {
@@ -1772,11 +1771,11 @@
           state.session.status = 'active';
           state.session.startedAt = now;
           state.session.pausedAt = null;
-          state.session.lastBoundaryTs = getCurrentHalfHourFloor(now);
+          state.session.lastBoundaryTs = getCurrentCheckinBoundary(now);
           saveState();
           renderSessionUI();
           wakeHud();
-          showToast('Tracking started. Next check-in at ' + formatTimeShort(getNextHalfHourBoundary(now)));
+          showToast('Tracking started. Next check-in at ' + formatTimeShort(getNextCheckinBoundary(now)));
         } else if (state.session.status === 'active') {
           state.session.status = 'paused';
           state.session.pausedAt = now;
@@ -1848,8 +1847,8 @@
           return;
         }
 
-        const windowStart = getCurrentHalfHourFloor(config.startTs);
-        const windowEnd = windowStart + THIRTY_MIN_MS;
+        const windowStart = getCurrentCheckinBoundary(config.startTs);
+        const windowEnd = Math.max(config.endTs, windowStart + CHECKIN_INTERVAL_MS);
         const logged = state.entries
           .filter((ent) => entryOverlapsRange(ent, windowStart, windowEnd))
           .sort((a, b) => a.startTs - b.startTs);
@@ -1913,7 +1912,7 @@
       function resumeAfterPause(now) {
         state.session.status = 'active';
         state.session.pausedAt = null;
-        state.session.lastBoundaryTs = getCurrentHalfHourFloor(now);
+        state.session.lastBoundaryTs = getCurrentCheckinBoundary(now);
       }
 
       function closeCheckinModal() {
@@ -1976,7 +1975,7 @@
           renderSessionUI();
           closeCheckinModal();
           renderActiveOverlay();
-          showToast(pending.kind === 'paused' ? 'Logged and session resumed' : '30-minute interval saved');
+          showToast(pending.kind === 'paused' ? 'Logged and session resumed' : 'Entry saved');
         }
       });
 
@@ -2061,14 +2060,14 @@
           todayLedgerContainer.innerHTML = `
             <div class="empty-state">
               <div class="empty-title">${query ? 'No matching entries' : 'No intervals recorded for this day'}</div>
-              <div class="empty-desc">${query ? 'Try a different keyword or clear the filter.' : 'Start the 30-minute timer or click Add Entry to log what you have accomplished.'}</div>
+              <div class="empty-desc">${query ? 'Try a different keyword or clear the filter.' : 'Start the 15-minute timer or click Add Entry to log what you have accomplished.'}</div>
             </div>
           `;
           return;
         }
 
         todayLedgerContainer.innerHTML = `<div class="ledger-list">${filtered.map((ent) => {
-          const kindLabel = ent.kind === 'paused' ? 'Unpause Log' : ent.kind === 'manual' ? 'Manual' : '30m Check-in';
+          const kindLabel = ent.kind === 'paused' ? 'Unpause Log' : ent.kind === 'manual' ? 'Manual' : 'Check-in';
           const kindClass = ent.kind === 'paused' ? 'kind-paused' : '';
           return `
             <div class="ledger-row" data-id="${ent.id}">
@@ -2277,7 +2276,7 @@
 
       btnQuickLog.addEventListener('click', () => {
         const now = Date.now();
-        const startTs = getCurrentHalfHourFloor(now);
+        const startTs = getCurrentCheckinBoundary(now);
         state.session.pendingCheckin = { startTs, endTs: now, kind: 'manual', requireInput: false };
         openCheckinModal(state.session.pendingCheckin);
       });
@@ -2340,8 +2339,8 @@
         const d = parseDateKey(selectedDayKey);
         const nowDate = new Date(now);
         d.setHours(nowDate.getHours(), nowDate.getMinutes(), 0, 0);
-        const startTs = getCurrentHalfHourFloor(d.getTime());
-        state.session.pendingCheckin = { startTs, endTs: startTs + THIRTY_MIN_MS, kind: 'manual', requireInput: false };
+        const startTs = getCurrentCheckinBoundary(d.getTime());
+        state.session.pendingCheckin = { startTs, endTs: startTs + CHECKIN_INTERVAL_MS, kind: 'manual', requireInput: false };
         openCheckinModal(state.session.pendingCheckin);
       });
       document.getElementById('btnExportJson').addEventListener('click', () => {
